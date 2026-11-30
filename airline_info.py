@@ -59,3 +59,6 @@ ei_h2so4 = 3.6e-5
 
 # Precision Variables
 waypoint_num = 1000
+
+# Reference NOx for basic
+reference_nox = 28.1e6 # Gg

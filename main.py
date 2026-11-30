@@ -1,12 +1,13 @@
 import airline_info as info
 import numpy as np
+import xarray as xr
 import sys
 
-verbose = True
+verbose = False
 
 """ TUTORIAL 1 """
 def calc_LTO(ei_vec, fuel_flow_vec):
-    """ full LTO cycle fuel burn and NOx emissions for single trip (x2 engines)
+    """ full LTO cycle fuel burn and NOx emissions for single trip
         returns:
             fuel_burn: kg
             emissions: kg
@@ -173,56 +174,81 @@ def cruise_emissions(cruise_fuel_burn, ei_nox, ei_nvPM_mass, ei_nvPM_num):
         file.write(f"total nvPM mass emissions: {annual_nvPM_mass:.3e} kg\n")
         file.write(f"total nvPM num emissions: {annual_nvPM_num:.3e} particles\n")
 
+    return annual_nox, annual_fuel_burn
+
 """ TUTORIAL 2 """
-def calc_waypoints(start, end, N, d):
+def calc_waypoints(start, end, N): # not required for basic
     """ find waypoints along the flight path: equator-crossing point
         returns
             vector or positions: [(lat,lon)] in degrees
     """
-    lat1, lon1 = np.deg2rad(start)
-    lat2, lon2 = np.deg2rad(end)
-    dlon = lon2 - lon1
+    pass
 
+def grid_mission(): # not required for basic
+    """ create the 4D grid """
+    pass
 
-    # find initial and final courses alpha_1, alpha_2
-    alpha_1 = np.arctan(np.cos(lat2) * np.sin(dlon), 
-                    (np.cos(lat1) * np.sin(lat2) - (np.sin(lat1) * np.cos(lat2) * np.cos(dlon))))
+def data_intake(target_path, baseline_path, pop_path, annual_nox):
+    """ basic method requires scaling results to calculated annual nox """
+    scaling = annual_nox / info.reference_nox
 
-    # central angle
-    sigma_12 = np.arctan2(np.sqrt((np.close(lat1) * np.sin(lat2) - np.sin(lat1) * np.cos(lat2) * np.cos(dlon))**2 + (np.cos(lat2) * np.sin(dlon)**2)),
-        np.sin(lat1) * np.sin(lat2) + np.cos(lat1) * np.cos(lat2) * np.cos(dlon))
+    with np.load(target_path) as target, np.load(baseline_path) as baseline, xr.open_dataset(f"{pop_path}") as pop_data:
+        simulated_sfc_ozone = np.asarray(target["mean_sfc_O3"], dtype=np.float64) # mol/mol
+        baseline_sfc_ozone = np.asarray(baseline["mean_sfc_O3"], dtype=np.float64)
 
+        simulated_sfc_pm25 = np.asarray(target["mean_sfc_PM"], dtype=np.float64) # mug/m^3
+        baseline_sfc_pm25 = np.asarray(baseline["mean_sfc_PM"], dtype=np.float64)
 
-    # find azimuth at point the great circle crosses equator in northward direction
-    alpha_0 = np.arctan2(np.sin(alpha_1) * np.cos(lat1),
-                    (np.sqrt(np.cos(alpha_1)**2 + np.sin(alpha_1)**2 * np.sin(lat1)**2)))
+        global_air_mass = np.asarray(target["mean_global_air_mass"], dtype=np.float64) # kg
 
-    # angular distances from node to start
-    sigma_01 = np.arctan2(np.tan(lat1), np.cos(alpha_1))
+        simulated_global_ozone = np.asarray(target["mean_global_O3"], dtype=np.float64) # kg, it says global but its per cell
+        baseline_global_ozone = np.asarray(baseline["mean_global_O3"], dtype=np.float64)
 
-    # longitude difference from node and start
-    lambda_01 = np.arctan2(np.sin(alpha_0) * np.sin(sigma_01), np.cos(sigma_01))
+        cell_area = np.asarray(target["cs_area"], dtype=np.float64) # m^2
 
-    # longitude at the node
-    lambda_0 = lon1 - lambda_01
+        population = pop_data["pop"].isel(time=0).values # data is per person per grid, check
 
-    # equally spaced angular distances from LHR
-    sigma = sigma_01 + np.linspace(0, sigma_12, N + 1)
+    return {
+        "surface_ozone_ppbv_change": (simulated_sfc_ozone - baseline_sfc_ozone) * scaling * 1e9, # convert from mol/mol to ppbv
+        "surface_pm25_change": (simulated_sfc_pm25 - baseline_sfc_pm25) * scaling,
+        "global_air_mass": global_air_mass,
+        "global_ozone_mass_change": (simulated_global_ozone - baseline_global_ozone) * scaling, # per layer, per cell
+        "cell_area": cell_area,
+        "population": population,
+    }
 
-    waypoints = []
+def calc_burden(mass_change_per_cell):
+    return np.sum(mass_change_per_cell) / 1e6 # sum the species change in each cell, then convert to Gg from kg
 
-    for s in sigma: # for each waypoint
-        # latitude
-        phi = np.arctan2(np.cos(alpha0) * np.sin(s), np.sqrt(np.cos(s)**2 + np.sin(alpha0)**2 * np.sin(s)**2))
+    # advanced: define VMR as mol/mol of dry air or account for molar mass of air should include water
 
-        # longitude
-        lon = lambda_0 + np.arctan2(np.sin(alpha_0) * np.sin(s), np.cos(s))
+def calc_column(ozone_mass_change, cell_area):
+    """ returns array of column density in molec/cm^2
+        ozone specifically is in dobsen units
+    """
+    ozone_sum_over_level = np.sum(ozone_mass_change, axis=0) / cell_area # kg/m^2
+    ozone_mole_sum = ozone_sum_over_level / 0.047998 # divide by ozone molar mass to get mol/m^2
+    ozone_du = ozone_mole_sum / 4.4615e-4
+    ozone_column_global_mean = np.average(ozone_du, weights=cell_area)
+    return ozone_column_global_mean
 
-        waypoints.append(np.rad2deg([phi, lon]))
-    
-    return np.array(waypoints)
+def calc_exposure(concentration, population):
+    """
+    """
+    total_population = np.sum(population)
+    return np.sum(concentration * population) / total_population
 
-    
+def calc_GWP(annual_fuel_burn, annual_nox):
+    # radiative forcing from NOx / radiative forcing from CO2  
+    pass
+
+def add2output(ozone_burden, ozone_column, ozone_exposure, pm25_exposure):
+    with open("Results_Basic/numerical.dat", "a") as file:
+        file.write(f"Ozone burden change: {ozone_burden:.3e} Gg\n")
+        file.write(f"Ozone column change: {ozone_column:.3e} DU\n")
+        file.write(f"Ozone exposure change: {ozone_exposure:.3e} ppbv\n")
+        file.write(f"PM2.5 exposure change: {pm25_exposure:.3e} µg/m³\n")
+
 
 def main(arg = [str]):
     path_to_data = arg[1]
@@ -232,19 +258,43 @@ def main(arg = [str]):
     if verbose: print("Tutorial 1")
 
     fuel_burn, emission = calc_LTO(info.lto_stats[1], info.lto_stats[0]) # not required for basic
-    distance, time = cruise_mission(info.lhr, info.bos, info.cruise_M)
-    cruise_fuel_burn, cruise_ff_rate = cruise_fuel(info.cruise_ld, distance, time) # for both engines
+    cruise_distance, cruise_time = cruise_mission(info.lhr, info.bos, info.cruise_M)
+    cruise_fuel_burn, cruise_ff_rate = cruise_fuel(info.cruise_ld, cruise_distance, cruise_time) # for both engines
     ei_nox = nox_EI(info.lto_stats[1], info.lto_stats[0], info.cruise_M, info.cruise_T, info.cruise_p, cruise_ff_rate)
     ei_nvPM_mass, ei_nvPM_num = nvPM_EI(info.lto_stats[2], info.lto_stats[3], info.cruise_M)
-    cruise_emissions(cruise_fuel_burn, ei_nox, ei_nvPM_mass, ei_nvPM_num)
+    annual_nox, annual_fuel_burn = cruise_emissions(cruise_fuel_burn, ei_nox, ei_nvPM_mass, ei_nvPM_num)
 
     # TUTORIAL 2 - total change in global ozone (Tg), climate impact due to NOx and CO2 (tCO2 eq)
-    waypoints = calc_waypoints(info.lhr, info.bos, info.waypoint_num, distance)
+
+    """ If I wanted to make my own GEOShChem sim 
+            create waypoints
+            create 4D grid
+            define NOx and other emissions to grid
+    """
+    # here, we use pre-defined data which are maps of surface ozone and surface pm25 based on pre-defined nox grid data
+    # still need to extract relevant data from maps and scale them to fit our calculated annual nox
+    #   the function returns the change in surface ozone/pm25, global air/ozone mass, cell area
+    response = data_intake(f"{path_to_data}/atlantic_data_v2.npz", f"{path_to_data}/base_data_v2.npz", f"{path_to_data}/Population_2015_c48.nc", annual_nox)
+
+    # find total ozone burden change
+    ozone_burden_change = calc_burden(response["global_ozone_mass_change"])
+
+    # find change in column ozone (should be small)
+    ozone_column_change = calc_column(response["global_ozone_mass_change"], response["cell_area"])
+
+    # find mean exposure in population weighted mean
+    mean_exposure_ozone_change = calc_exposure(response["surface_ozone_ppbv_change"], response["population"]) # ppbv
+    mean_exposure_pm25_change = calc_exposure(response["surface_pm25_change"], response["population"]) # mug/m^3
+
+    # find radiative forcing with GWP_100
+
 
     # TUTORIAL 3
 
 
     # TUTORIAL 4
+
+    add2output(ozone_burden_change, ozone_column_change, mean_exposure_ozone_change, mean_exposure_pm25_change)
 
 if __name__ == "__main__":
     main(sys.argv)
