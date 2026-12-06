@@ -182,40 +182,52 @@ def calc_waypoints(start, end, N): # not required for basic
         returns
             vector or positions: [(lat,lon)] in degrees
     """
-    pass
+    lat1, lon1 = np.deg2rad(start)
+    lat2, lon2 = np.deg2rad(end)
+    dlon = lon2 - lon1
+
+
+    # find initial and final courses alpha_1, alpha_2
+    alpha_1 = np.arctan2(np.cos(lat2) * np.sin(dlon), 
+                    (np.cos(lat1) * np.sin(lat2) - (np.sin(lat1) * np.cos(lat2) * np.cos(dlon))))
+
+    # central angle
+    sigma_12 = np.arctan2(np.sqrt((np.cos(lat1) * np.sin(lat2) - np.sin(lat1) * np.cos(lat2) * np.cos(dlon))**2 + (np.cos(lat2) * np.sin(dlon)**2)),
+        np.sin(lat1) * np.sin(lat2) + np.cos(lat1) * np.cos(lat2) * np.cos(dlon))
+
+
+    # find azimuth at point the great circle crosses equator in northward direction
+    alpha_0 = np.arctan2(np.sin(alpha_1) * np.cos(lat1),
+                    (np.sqrt(np.cos(alpha_1)**2 + np.sin(alpha_1)**2 * np.sin(lat1)**2)))
+
+    # angular distances from node to start
+    sigma_01 = np.arctan2(np.tan(lat1), np.cos(alpha_1))
+
+    # longitude difference from node and start
+    lambda_01 = np.arctan2(np.sin(alpha_0) * np.sin(sigma_01), np.cos(sigma_01))
+
+    # longitude at the node
+    lambda_0 = lon1 - lambda_01
+
+    # equally spaced angular distances from LHR
+    sigma = sigma_01 + np.linspace(0, sigma_12, N + 1)
+
+    waypoints = []
+
+    for s in sigma: # for each waypoint
+        # latitude
+        phi = np.arctan2(np.cos(alpha_0) * np.sin(s), np.sqrt(np.cos(s)**2 + np.sin(alpha_0)**2 * np.sin(s)**2))
+
+        # longitude
+        lon = lambda_0 + np.arctan2(np.sin(alpha_0) * np.sin(s), np.cos(s))
+
+        waypoints.append(np.rad2deg([phi, lon]))
+    
+    return np.array(waypoints)
 
 def grid_mission(): # not required for basic
     """ create the 4D grid """
     pass
-
-def data_intake(target_path, baseline_path, pop_path, annual_nox):
-    """ basic method requires scaling results to calculated annual nox """
-    scaling = annual_nox / info.reference_nox
-
-    with np.load(target_path) as target, np.load(baseline_path) as baseline, xr.open_dataset(f"{pop_path}") as pop_data:
-        simulated_sfc_ozone = np.asarray(target["mean_sfc_O3"], dtype=np.float64) # mol/mol
-        baseline_sfc_ozone = np.asarray(baseline["mean_sfc_O3"], dtype=np.float64)
-
-        simulated_sfc_pm25 = np.asarray(target["mean_sfc_PM"], dtype=np.float64) # mug/m^3
-        baseline_sfc_pm25 = np.asarray(baseline["mean_sfc_PM"], dtype=np.float64)
-
-        global_air_mass = np.asarray(target["mean_global_air_mass"], dtype=np.float64) # kg
-
-        simulated_global_ozone = np.asarray(target["mean_global_O3"], dtype=np.float64) # kg, it says global but its per cell
-        baseline_global_ozone = np.asarray(baseline["mean_global_O3"], dtype=np.float64)
-
-        cell_area = np.asarray(target["cs_area"], dtype=np.float64) # m^2
-
-        population = pop_data["pop"].isel(time=0).values # data is per person per grid, check
-
-    return {
-        "surface_ozone_ppbv_change": (simulated_sfc_ozone - baseline_sfc_ozone) * scaling * 1e9, # convert from mol/mol to ppbv
-        "surface_pm25_change": (simulated_sfc_pm25 - baseline_sfc_pm25) * scaling,
-        "global_air_mass": global_air_mass,
-        "global_ozone_mass_change": (simulated_global_ozone - baseline_global_ozone) * scaling, # per layer, per cell
-        "cell_area": cell_area,
-        "population": population,
-    }
 
 def calc_burden(mass_change_per_cell):
     return np.sum(mass_change_per_cell) / 1e6 # sum the species change in each cell, then convert to Gg from kg
@@ -270,12 +282,17 @@ def main(arg = [str]):
             create waypoints
             create 4D grid
             define NOx and other emissions to grid
+
+            we run this for no aviation and with aviation
+            multi-model ensemble?
+                use MPI to parallelise computation
     """
+
+
     # here, we use pre-defined data which are maps of surface ozone and surface pm25 based on pre-defined nox grid data
     # still need to extract relevant data from maps and scale them to fit our calculated annual nox
     #   the function returns the change in surface ozone/pm25, global air/ozone mass, cell area
-    response = data_intake(f"{path_to_data}/atlantic_data_v2.npz", f"{path_to_data}/base_data_v2.npz", f"{path_to_data}/Population_2015_c48.nc", annual_nox)
-
+    
     # find total ozone burden change
     ozone_burden_change = calc_burden(response["global_ozone_mass_change"])
 

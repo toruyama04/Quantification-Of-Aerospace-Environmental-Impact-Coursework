@@ -3,7 +3,8 @@ import numpy as np
 import xarray as xr
 import sys
 
-verbose = False
+
+verbose = True
 
 """ TUTORIAL 1 """
 def calc_LTO(ei_vec, fuel_flow_vec):
@@ -53,7 +54,7 @@ def cruise_mission(origin, destination, mach):
     time = distance / velocity # s
 
     if verbose:
-        print(f"\t Cruise distance: {distance:.2f} m | Cruise time: {time:.2f} s")
+        print(f"\t Velocity: {velocity:.2f} m/s | Cruise distance: {distance:.2f} m | Cruise time: {time:.2f} s")
     return distance, time
 
 def cruise_fuel(ld_ratio, distance, time):
@@ -78,7 +79,7 @@ def cruise_fuel(ld_ratio, distance, time):
         print(f"Required fuel {m_fuel + info.reserve_fuel}kg including reserve exceeds fuel capacity {info.fuel_capacity}kg")
 
     if verbose:
-        print(f"\t Cruise fuel mass: {m_fuel:.2f} kg | Cruise Fuel Flow rate: {cruise_ff_rate:.4f} kg/s")
+        print(f"\t Cruise fuel mass (both engines): {m_fuel:.2f} kg | Cruise Fuel Flow rate: {cruise_ff_rate:.4f} kg/s")
     return m_fuel, cruise_ff_rate
 
 def nox_EI(ei_vec, lto_ff, mach, cruise_temp, cruise_pressure, cruise_ff): #out ei_nox kg/kg
