@@ -57,8 +57,6 @@ ei_h2o = 1.24
 ei_so2 = 1.176e-3
 ei_h2so4 = 3.6e-5
 
-# Precision Variables
-waypoint_num = 1000
-
-# Reference NOx for basic
-reference_nox = 28.1e6 # Gg
+# Reference NOx for basic, using NO2 mass basis
+reference_nox = 28.1e6 # kg
+reference_gwp100_nox = 34.7 # NO2 basis
