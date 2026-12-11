@@ -6,6 +6,13 @@ import pandas as pd
 import matplotlib.pyplot as plt
 import cartopy.crs as ccrs
 
+IS_SAF_FUEL = True
+
+subscript = ""
+if IS_SAF_FUEL:
+    subscript = "_saf"
+else:
+    subscript = "_jet"
 
 """ TUTORIAL 1 """
 def calc_LTO(ei_vec, fuel_flow_vec):
@@ -149,7 +156,7 @@ def nvPM_EI(ei_nvPM_mass, ei_nvPM_num, mach):
     return ei_nvPM_mass_cruise, ei_nvPM_num_cruise
 
 def annual_cruise_emissions(cruise_fuel_burn, ei_nox, ei_nvPM_mass, ei_nvPM_num):
-    flights_a_year = 2 * 2 * 365 # assuming 2 round trips every day
+    flights_a_year = 2 * 365 # assuming 2 round trips every day
 
     nox_single_flight = cruise_fuel_burn * ei_nox
     nvPM_mass_single_flight = cruise_fuel_burn * ei_nvPM_mass
@@ -165,7 +172,7 @@ def annual_cruise_emissions(cruise_fuel_burn, ei_nox, ei_nvPM_mass, ei_nvPM_num)
     return annual_fuel_burn, annual_nox, annual_nvPM_mass, annual_nvPM_num, annual_co2
 
 def addoutput1(annual_fuel_burn, annual_nox, annual_nvPM_mass, annual_nvPM_num, annual_co2):
-    with open("Results_Basic/numerical.dat", "w") as file:
+    with open(f"Results_Basic/numerical{subscript}.dat", "w") as file:
         # Total fuel burn + emissions of NOx, CO2, nvPM for one year
 
         file.write(f"annual total cruise fuel burn: {annual_fuel_burn:.3e} kg\n")
@@ -228,7 +235,7 @@ def calc_GWP_nox(annual_nox):
     return nox_gwp # NOx impact as tonnes of CO2 with same RF over 100 years
 
 def addoutput2(ozone_burden, ozone_column, climate_impact_nox):
-    with open("Results_Basic/numerical.dat", "a") as file:
+    with open(f"Results_Basic/numerical{subscript}.dat", "a") as file:
 
         file.write(f"Total change in global ozone: {ozone_burden:.3e} Tg\n")
         # file.write(f"Ozone column change: {ozone_column:.3e} DU\n")
@@ -295,7 +302,7 @@ def plot_fuel_burn(annual_fuel):
     im = ax.pcolormesh(lon_edges, lat_edges, fuel_density, transform=ccrs.PlateCarree(), cmap="viridis",)
     ax.set_global()
     fig.colorbar(im, ax=ax, orientation="horizontal", label="Fuel burned (kg km⁻²)")
-    fig.savefig("Results_Advanced/Fuelburn.png", dpi=300, bbox_inches="tight")
+    fig.savefig(f"Results_Advanced/Fuelburn_{subscript}.png", dpi=300, bbox_inches="tight")
     plt.close(fig)
 
 """ TUTORIAL 3 """
@@ -326,7 +333,7 @@ def calc_contrails_impacts(ef):
     return total_CO2eq_tonnes, frac_net_cooling, frac_net_warming
 
 def addoutput3(climate_impact_contrails, frac_cooling, frac_warming):
-    with open("Results_Basic/numerical.dat", "a") as file:
+    with open(f"Results_Basic/numerical{subscript}.dat", "a") as file:
         file.write(f"Fraction of annual flights producing net cooling contrail: {frac_cooling * 100:.2f}%\n")
         file.write(f"Fraction of annual flights producing net warming contrail: {frac_warming * 100:.2f}%\n")
         file.write(f"Climate impact due to Contrails: {climate_impact_contrails:.3f} tCO2eq\n")
@@ -381,23 +388,21 @@ def monetary_impact(combined_deaths, tco2, tnox, tcontrail):
     return aq_monetary_usd, aq_monetary_uk, aq_monetary_euro, climate_monetary
 
 def seat_km_cost(environmental_cost, distance):
-    ask = info.typical_seating * (distance / 1000) * (2 * 2 * 365)
+    ask = info.typical_seating * (distance / 1000) * (2 * 365)
     cost_per_seat = environmental_cost / ask
     return cost_per_seat
 
 def addoutput4(ozone_mortalities, pm25mortalities, aq_usd, aq_uk, aq_euro, climate_monetary, cost_per_seat):
-    
-    with open("Results_Basic/numerical.dat", "a") as file:
+    with open(f"Results_Basic/numerical{subscript}.dat", "a") as file:
         file.write(f"Total number of Ozone mortalities worldwide: {ozone_mortalities:.3g}\n")
         file.write(f"Total number of PM2.5 mortalities worldwide: {pm25mortalities:.3g}\n")
         # file.write(f"Total monetary value of the environmental impacts, by air quality ${aq_usd:,.2f}, £{aq_uk:,.2f}, €{aq_euro:,.2f}\n")
         # file.write(f"Total monetary value of the environmental impacts, by climate ${climate_monetary:,.2f}, £{(climate_monetary * 0.77):,.2f}, €{(climate_monetary * 0.92):,.2f}\n")
         # file.write(f"Cost per seat-km ${cost_per_seat:,.2f}, £{(cost_per_seat * 0.77):,.2f}, €{(cost_per_seat * 0.92):,.2f}\n")
-        file.write(f"Total monetary value of the environmental impacts, by air quality ${aq_usd:,.2f}\n")
-        file.write(f"Total monetary value of the environmental impacts, by climate ${climate_monetary:,.2f}\n")
+        file.write(f"Total monetary value of the impacts, by air quality ${aq_usd:,.2f}\n")
+        file.write(f"Total monetary value of the impacts, by climate ${climate_monetary:,.2f}\n")
         file.write(f"Cost per seat-km ${cost_per_seat:,.2f}\n")
         
-
 
 """ MAIN STUFF """
 def main(arg = [str]):
@@ -407,9 +412,13 @@ def main(arg = [str]):
     fuel_burn, emission = calc_LTO(info.lto_stats[1], info.lto_stats[0]) # not required for basic
     cruise_distance, cruise_time = cruise_mission(info.lhr, info.bos, info.cruise_M)
     cruise_fuel_burn, cruise_ff_rate = cruise_fuel(info.cruise_ld, cruise_distance, cruise_time) # for both engines
-
+    print(cruise_fuel_burn)
     ei_nox = nox_EI(info.lto_stats[1], info.lto_stats[0], info.cruise_M, info.cruise_T, info.cruise_p, cruise_ff_rate)
     ei_nvPM_mass, ei_nvPM_num = nvPM_EI(info.lto_stats[2], info.lto_stats[3], info.cruise_M)
+    if IS_SAF_FUEL:
+        ei_nox *= 0.95
+        ei_nvPM_mass /= 2
+        ei_nvPM_num /= 2
     year_m_fuel, year_nox, year_nvpmm, year_nvpmn, year_co2 = annual_cruise_emissions(cruise_fuel_burn, ei_nox, ei_nvPM_mass, ei_nvPM_num)
     addoutput1(year_m_fuel, year_nox, year_nvpmm, year_nvpmn, year_co2)
 
@@ -419,15 +428,17 @@ def main(arg = [str]):
     # i use the two files to find global ozone change, have to scale the nox emissions to the nox i calculated before
 
     sfc_o3_ppbv_change, sfc_pm25_change, m_air_cell, m_O3_change_cell, cell_area, pop = data_intake(f"{path_to_data}/atlantic_data_v2.npz", f"{path_to_data}/base_data_v2.npz", f"{path_to_data}/Population_2015_c48.nc", year_nox)
+    if IS_SAF_FUEL:
+        sfc_pm25_change /= 2
 
     # generate plots
     with xr.open_dataset(f"{path_to_data}/c48_grid.nc4") as grid:
         fig, _, _, _ = plot_sfc_cs(grid, sfc_o3_ppbv_change * 1_000, label="Surface ozone change (pptv)")
-        fig.savefig("Results_Advanced/Ozone.png", dpi=300, bbox_inches="tight")
+        fig.savefig(f"Results_Basic/Ozone_{subscript}.png", dpi=300, bbox_inches="tight")
         plt.close(fig)
 
         fig, _, _, _ = plot_sfc_cs(grid, sfc_pm25_change * 1_000, label="Surface PM2.5 change (ng/m³)")
-        fig.savefig("Results_Advanced/PM.png", dpi=300, bbox_inches="tight")
+        fig.savefig(f"Results_Basic/PM_{subscript}.png", dpi=300, bbox_inches="tight")
         plt.close(fig)
     plot_fuel_burn(year_m_fuel)
 
